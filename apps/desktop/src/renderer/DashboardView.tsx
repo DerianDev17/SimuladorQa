@@ -195,6 +195,9 @@ export function DashboardView({
               <span className="visually-hidden">Filtrar por terminal</span>
               <select value={selectedAtm} onChange={(event) => setSelectedAtm(event.target.value)}>
                 <option value="">Todos los terminales</option>
+                {selectedAtm && !atmOptions.some(([id]) => id === selectedAtm) && (
+                  <option value={selectedAtm}>{selectedAtm} (sin filas en esta ventana)</option>
+                )}
                 {atmOptions.map(([id, label]) => (
                   <option key={id} value={id}>
                     {label}
@@ -221,7 +224,8 @@ export function DashboardView({
         </div>
         {feedError && (
           <p className="dashboard-feed-error" role="alert">
-            {feedError} Se volverá a intentar automáticamente.
+            {feedError}{' '}
+            {paused ? 'Reanuda para volver a intentar.' : 'Se volverá a intentar automáticamente.'}
           </p>
         )}
         <div
@@ -269,13 +273,15 @@ export function DashboardView({
                   <td colSpan={8} className="dashboard-feed-empty">
                     {!environment
                       ? 'Espera la confirmación del ambiente Qa para consultar Mediator.'
-                      : loading && !updatedAt
-                        ? 'Consultando Mediator…'
-                        : mediatorRows.length
-                          ? 'No hay filas que coincidan con los filtros.'
-                          : feedError
-                            ? 'No se pudo consultar Mediator.'
-                            : 'No hay filas en la ventana consultada.'}
+                      : paused && !updatedAt
+                        ? 'Consulta pausada. Reanuda para obtener transacciones.'
+                        : loading && !updatedAt
+                          ? 'Consultando Mediator…'
+                          : mediatorRows.length
+                            ? 'No hay filas que coincidan con los filtros.'
+                            : feedError
+                              ? 'No se pudo consultar Mediator.'
+                              : 'No hay filas en la ventana consultada.'}
                   </td>
                 </tr>
               )}
