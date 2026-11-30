@@ -8,7 +8,7 @@ import type {
 import { performance } from 'node:perf_hooks';
 import { isUuid } from '../../../../packages/domain/src/catalogs';
 import { isRecord } from '../../../../packages/domain/src/index';
-import { parseLoadRunRequest } from '../../../../packages/domain/src/load-run';
+import { parseLoadRunRequest, loadRunDraftIssues } from '../../../../packages/domain/src/load-run';
 import { loadTestAtms } from '../../../../packages/domain/src/load-test';
 import type { LoadRunSnapshot, LoadRunItem } from '../../../../packages/domain/src/load-run';
 import { balanceDeliveryUncertain } from '../../../../packages/domain/src/balance-inquiry';
@@ -123,7 +123,11 @@ export class LoadRunService {
     if (!request)
       return failure(
         'VALIDATION_ERROR',
-        'Usa QA, saldo (1–5 simultáneas) o retiro secuencial con monto positivo: hasta 5 TPS, 100 operaciones y 300 segundos.',
+        (isRecord(payload)
+          ? loadRunDraftIssues(payload.draft)
+              .map((issue) => issue.message)
+              .join(' ')
+          : '') || 'Vuelve a leer la tarjeta y revisa la referencia de inicio de la prueba.',
       );
     if (this.busy) return failure('CONFLICT', 'Ya hay una corrida activa.');
     this.busy = true;

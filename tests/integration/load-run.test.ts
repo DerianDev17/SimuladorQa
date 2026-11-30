@@ -94,6 +94,27 @@ function setup(
   };
 }
 describe('worker de carga con persistencia real', () => {
+  it('explica el parámetro inválido antes de preparar tarjeta o worker', async () => {
+    const { service, driver } = setup(async () => ({ ok: true, value: result() }));
+    const input = request();
+    expect(
+      await service.start({ ...input, draft: { ...input.draft, targetTps: 6 } }),
+    ).toMatchObject({
+      ok: false,
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'El objetivo debe estar entre 0,1 y 5 TPS. Se admiten 4 y 5 TPS.',
+      },
+    });
+    expect(
+      await service.start({ ...input, draft: { ...input.draft, maxTransactions: 101 } }),
+    ).toMatchObject({
+      ok: false,
+      error: { message: 'La cantidad debe estar entre 1 y 100 operaciones.' },
+    });
+    expect(driver.prepare).not.toHaveBeenCalled();
+    expect(service.isBusy()).toBe(false);
+  });
   it('congela límites y perfiles validados antes de esperar el almacenamiento', async () => {
     const { service, store, driver } = setup(async () => ({ ok: true, value: result() }));
     let release!: () => void;

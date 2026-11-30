@@ -1085,8 +1085,13 @@ test('mensajería ISO junto al resultado: campos reales, pestañas y pantalla es
   await expect(inspector).toContainText(metadata.stan);
 });
 
-for (const operation of ['BALANCE', 'WITHDRAWAL'] as const) {
-  test(`carga ${operation}: iniciar, medir, recuperar y detener con motor real y fuente sintética`, async () => {
+for (const [operation, targetTps] of [
+  ['BALANCE', 4],
+  ['WITHDRAWAL', 4],
+  ['BALANCE', 5],
+  ['WITHDRAWAL', 5],
+] as const) {
+  test(`carga ${operation} a ${targetTps} TPS: iniciar, medir, recuperar y detener con motor real y fuente sintética`, async () => {
     test.setTimeout(60000);
     const window = await prepareBalanceSubmission();
     await mkdir('artifacts', { recursive: true });
@@ -1115,7 +1120,7 @@ for (const operation of ['BALANCE', 'WITHDRAWAL'] as const) {
     );
     await window.getByRole('button', { name: 'Carga y estrés', exact: true }).click();
     await window.getByRole('button', { name: 'Leer tarjeta', exact: true }).click();
-    await window.getByRole('button', { name: '3 TPS', exact: false }).click();
+    await window.getByRole('button', { name: `${targetTps} TPS`, exact: false }).click();
     const start = window.getByRole('button', { name: 'Iniciar prueba', exact: true });
     if (operation === 'WITHDRAWAL') {
       await window.getByLabel('Operación de carga').selectOption('WITHDRAWAL');
@@ -1140,13 +1145,20 @@ for (const operation of ['BALANCE', 'WITHDRAWAL'] as const) {
     await window.getByLabel('TPS objetivo').fill('0.01');
     await expect(start).toBeDisabled();
     await expect(window.locator('.load-validation')).toContainText('entre 0,1 y 5');
-    await window.getByLabel('TPS objetivo').fill('5');
+    await window.getByLabel('TPS objetivo').fill(String(targetTps));
+    await expect(window.locator('#load-tps-help')).toContainText(
+      targetTps === 4 ? '250 ms' : '200 ms',
+    );
     await expect(start).toBeEnabled();
     await window.screenshot({ path: 'artifacts/load-ready.png', fullPage: true });
     await start.click();
     const result = window.getByRole('region', { name: 'Resultado de carga', exact: true });
     await expect(result).toContainText('Completada', { timeout: 10000 });
     await expect(result.locator('.load-metrics')).toContainText('Aprobadas3');
+    expect(await window.evaluate(() => globalThis.window.desktop!.getLoadRun())).toMatchObject({
+      ok: true,
+      value: { draft: { targetTps, operation } },
+    });
     if (operation === 'WITHDRAWAL') {
       await expect(result).toContainText('Retiro · USD 75.25 por operación');
       const snapshot = await window.evaluate(() => globalThis.window.desktop!.getLoadRun());
@@ -1154,7 +1166,10 @@ for (const operation of ['BALANCE', 'WITHDRAWAL'] as const) {
         ok: true,
         value: { draft: { operation, amount: '75.25', concurrency: 1 } },
       });
-      await window.screenshot({ path: 'artifacts/load-withdrawal-completed.png', fullPage: true });
+      await window.screenshot({
+        path: 'artifacts/load-withdrawal-completed.png',
+        fullPage: true,
+      });
     }
     await expect(result).toContainText('PIN, EMV y contexto');
     await window.screenshot({ path: 'artifacts/load-completed.png', fullPage: true });
@@ -1190,6 +1205,134 @@ for (const operation of ['BALANCE', 'WITHDRAWAL'] as const) {
     );
   });
 }
+
+test('carga robusta: recupera estado, conserva errores de inicio y evita doble solicitud', async () => {
+  const window = await prepareBalanceSubmission();
+  await app!.evaluate(({ ipcMain }) => {
+    const probe = { requests: 0, release: () => {} };
+    (globalThis as typeof globalThis & { loadStartProbe: typeof probe }).loadStartProbe = probe;
+    ipcMain.removeHandler('load:run:status');
+    ipcMain.handle('load:run:status', () => ({
+      ok: false,
+      error: { code: 'STORAGE_UNAVAILABLE', message: 'Estado temporalmente no disponible.' },
+    }));
+    ipcMain.removeHandler('load:run:start');
+    ipcMain.handle('load:run:start', () => {
+      probe.requests++;
+      return new Promise((resolve) => {
+        probe.release = () =>
+          resolve({
+            ok: false,
+            error: {
+              code: 'CONFLICT',
+              message: 'No hay suficientes secuencias QA disponibles para la cantidad solicitada.',
+            },
+          });
+      });
+    });
+  });
+  await window.getByRole('button', { name: 'Carga y estrés', exact: true }).click();
+  await window.getByRole('button', { name: 'Leer tarjeta', exact: true }).click();
+  await window.getByRole('button', { name: '4 TPS', exact: false }).click();
+  const start = window.getByRole('button', { name: 'Iniciar prueba', exact: true });
+  await expect(start).toBeDisabled();
+  await expect(window.getByRole('alert')).toContainText('Estado temporalmente no disponible');
+  await app!.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('load:run:status');
+    ipcMain.handle('load:run:status', () => ({ ok: true, value: null }));
+  });
+  await window.getByRole('button', { name: 'Actualizar estado de carga', exact: true }).click();
+  await expect(window.getByRole('alert')).toHaveCount(0);
+  await expect(start).toBeEnabled();
+  await expect(window.getByLabel('TPS objetivo')).toHaveValue('4');
+  await start.evaluate((button: HTMLButtonElement) => {
+    button.click();
+    button.click();
+  });
+  await expect(window.getByRole('button', { name: 'Verificando…', exact: true })).toBeDisabled();
+  const requests = await app!.evaluate(() => {
+    const probe = (
+      globalThis as typeof globalThis & { loadStartProbe: { requests: number; release(): void } }
+    ).loadStartProbe;
+    probe.release();
+    return probe.requests;
+  });
+  expect(requests).toBe(1);
+  await expect(window.getByRole('alert')).toContainText('No hay suficientes secuencias');
+  await expect(start).toBeEnabled();
+  await expect(window.getByLabel('TPS objetivo')).toHaveValue('4');
+  await window.setViewportSize({ width: 1024, height: 768 });
+  expect(await window.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+    true,
+  );
+  await window.screenshot({ path: 'artifacts/load-robust-validation.png', fullPage: true });
+});
+
+test('carga robusta: timeout de inicio conserva referencia y recupera sin reenviar', async () => {
+  const window = await prepareBalanceSubmission();
+  await app!.evaluate(({ ipcMain }) => {
+    const probe: { requests: number; run: LoadRunSnapshot | null; visible: boolean } = {
+      requests: 0,
+      run: null,
+      visible: false,
+    };
+    (globalThis as typeof globalThis & { loadTimeoutProbe: typeof probe }).loadTimeoutProbe = probe;
+    ipcMain.removeHandler('load:run:status');
+    ipcMain.handle('load:run:status', () => ({
+      ok: true,
+      value: probe.visible ? probe.run : null,
+    }));
+    ipcMain.removeHandler('load:run:start');
+    ipcMain.handle('load:run:start', (_event, request: LoadRunRequest) => {
+      probe.requests++;
+      probe.run = {
+        runId: request.requestId,
+        requestId: request.requestId,
+        draft: request.draft,
+        state: 'RUNNING',
+        startedAt: new Date().toISOString(),
+        finishedAt: null,
+        elapsedMs: 0,
+        active: 0,
+        items: [],
+        message: 'Corrida sintética aceptada.',
+      };
+      return new Promise(() => {});
+    });
+  });
+  await window.getByRole('button', { name: 'Carga y estrés', exact: true }).click();
+  await window.getByRole('button', { name: 'Leer tarjeta', exact: true }).click();
+  await window.getByLabel('TPS objetivo').fill('5');
+  await window.clock.install();
+  await window.getByRole('button', { name: 'Iniciar prueba', exact: true }).click();
+  await expect
+    .poll(() =>
+      app!.evaluate(
+        () =>
+          (globalThis as typeof globalThis & { loadTimeoutProbe: { requests: number } })
+            .loadTimeoutProbe.requests,
+      ),
+    )
+    .toBe(1);
+  await window.clock.fastForward(21000);
+  await expect(window.getByText('Referencia de inicio:', { exact: false })).toBeVisible();
+  await expect(window.getByRole('button', { name: 'Iniciar prueba', exact: true })).toBeDisabled();
+  await app!.evaluate(() => {
+    (
+      globalThis as typeof globalThis & { loadTimeoutProbe: { visible: boolean } }
+    ).loadTimeoutProbe.visible = true;
+  });
+  await window.getByRole('button', { name: 'Actualizar estado de carga', exact: true }).click();
+  await expect(window.getByRole('button', { name: 'Detener prueba', exact: true })).toBeEnabled();
+  await expect(window.getByText('Referencia de inicio:', { exact: false })).toHaveCount(0);
+  expect(
+    await app!.evaluate(
+      () =>
+        (globalThis as typeof globalThis & { loadTimeoutProbe: { requests: number } })
+          .loadTimeoutProbe.requests,
+    ),
+  ).toBe(1);
+});
 
 test('carga: selecciona ambos ATM y conserva su identidad al recuperar resultados', async () => {
   test.setTimeout(60000);

@@ -1,6 +1,12 @@
 import { isUuid } from './catalogs';
 import { isRecord } from './index';
-import { LOAD_TEST_LOCAL_MIN_TPS, parseLoadTestDraft, loadTestAtms } from './load-test';
+import {
+  LOAD_TEST_LOCAL_MIN_TPS,
+  LOAD_TEST_LOCAL_MAX_TPS,
+  parseLoadTestDraft,
+  loadTestAtms,
+} from './load-test';
+import { isWithdrawalAmount } from './withdrawal';
 import type { LoadTestDraft } from './load-test';
 import type { BalanceExecution } from './balance-inquiry';
 
@@ -82,6 +88,101 @@ export function parseLoadRunDraft(value: unknown): LoadTestDraft | undefined {
   )
     return;
   return draft;
+}
+
+export interface LoadDraftIssue {
+  field:
+    | 'environment'
+    | 'atm'
+    | 'operation'
+    | 'amount'
+    | 'targetTps'
+    | 'concurrency'
+    | 'maxTransactions'
+    | 'durationSeconds'
+    | 'rampUpSeconds'
+    | 'draft';
+  message: string;
+}
+
+// UI and Main explain the same executable contract. Never echo untrusted input.
+// The strict parser remains authoritative for shape, extra properties and IDs.
+export function loadRunDraftIssues(value: unknown): LoadDraftIssue[] {
+  if (parseLoadRunDraft(value)) return [];
+  if (!isRecord(value)) return [{ field: 'draft', message: 'Revisa los parámetros de la prueba.' }];
+  const issues: LoadDraftIssue[] = [];
+  const integerIn = (number: unknown, max: number) =>
+    typeof number === 'number' && Number.isSafeInteger(number) && number >= 1 && number <= max;
+  if (value.environment !== 'QA')
+    issues.push({ field: 'environment', message: 'La prueba requiere el ambiente QA.' });
+  if (!isUuid(value.atmId) || !integerIn(value.atmRevision, Number.MAX_SAFE_INTEGER))
+    issues.push({ field: 'atm', message: 'Selecciona un ATM QA vigente.' });
+  if (value.operation !== 'BALANCE' && value.operation !== 'WITHDRAWAL')
+    issues.push({ field: 'operation', message: 'Selecciona consulta de saldo o retiro.' });
+  if (value.operation === 'WITHDRAWAL' && !isWithdrawalAmount(value.amount))
+    issues.push({
+      field: 'amount',
+      message:
+        'Ingresa un monto de retiro entre 0.01 y 9999999999.99 USD, con punto y dos decimales.',
+    });
+  if (
+    typeof value.targetTps !== 'number' ||
+    !Number.isFinite(value.targetTps) ||
+    value.targetTps < LOAD_TEST_LOCAL_MIN_TPS ||
+    value.targetTps > LOAD_TEST_LOCAL_MAX_TPS
+  )
+    issues.push({
+      field: 'targetTps',
+      message: 'El objetivo debe estar entre 0,1 y 5 TPS. Se admiten 4 y 5 TPS.',
+    });
+  if (
+    !integerIn(value.concurrency, LOAD_RUN_MAX_CONCURRENCY) ||
+    (value.operation === 'WITHDRAWAL' && value.concurrency !== 1)
+  )
+    issues.push({
+      field: 'concurrency',
+      message:
+        value.operation === 'WITHDRAWAL'
+          ? 'Los retiros requieren una operación en curso.'
+          : 'La concurrencia debe estar entre 1 y 5 operaciones.',
+    });
+  if (!integerIn(value.maxTransactions, LOAD_RUN_MAX_OPERATIONS))
+    issues.push({
+      field: 'maxTransactions',
+      message: 'La cantidad debe estar entre 1 y 100 operaciones.',
+    });
+  else if (
+    Array.isArray(value.additionalAtms) &&
+    (value.maxTransactions as number) < value.additionalAtms.length + 1
+  )
+    issues.push({
+      field: 'maxTransactions',
+      message: 'La cantidad debe permitir al menos una operación por ATM seleccionado.',
+    });
+  if (!integerIn(value.durationSeconds, LOAD_RUN_MAX_SECONDS))
+    issues.push({
+      field: 'durationSeconds',
+      message: 'La duración debe estar entre 1 y 300 segundos.',
+    });
+  if (
+    typeof value.rampUpSeconds !== 'number' ||
+    !Number.isSafeInteger(value.rampUpSeconds) ||
+    value.rampUpSeconds < 0 ||
+    (value.mode === 'STRESS' && value.rampUpSeconds === 0) ||
+    (typeof value.durationSeconds === 'number' && value.rampUpSeconds >= value.durationSeconds)
+  )
+    issues.push({
+      field: 'rampUpSeconds',
+      message: 'El aumento gradual debe ser un entero positivo y durar menos que la prueba.',
+    });
+  return issues.length
+    ? issues
+    : [
+        {
+          field: 'draft',
+          message: 'Revisa el tipo de corrida, los perfiles ATM y los campos admitidos.',
+        },
+      ];
 }
 
 export function loadRunMetrics(run: LoadRunSnapshot) {

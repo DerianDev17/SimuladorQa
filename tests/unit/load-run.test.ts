@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import {
   parseLoadRunRequest,
   parseLoadRunDraft,
+  loadRunDraftIssues,
   loadRunMetrics,
   loadRunBelowTarget,
 } from '../../packages/domain/src/load-run';
@@ -53,7 +54,50 @@ describe('corrida QA acotada', () => {
       ...patch,
     };
     expect(parseLoadRunDraft(draft)).toBeUndefined();
+    expect(loadRunDraftIssues(draft).length).toBeGreaterThan(0);
     expect(parseLoadRunRequest({ ...request, draft })).toBeUndefined();
+  });
+  it.each([4, 4.5, 5])('acepta %s TPS en carga y estrés para saldo y retiro', (targetTps) => {
+    for (const operation of ['BALANCE', 'WITHDRAWAL'] as const) {
+      for (const mode of ['LOAD', 'STRESS'] as const) {
+        const draft = {
+          ...loadRequest().draft,
+          targetTps,
+          operation,
+          mode,
+          rampUpSeconds: mode === 'STRESS' ? 2 : 0,
+          ...(operation === 'WITHDRAWAL' ? { amount: '10.00' } : {}),
+        };
+        expect(parseLoadRunDraft(draft)).toEqual(draft);
+        expect(loadRunDraftIssues(draft)).toEqual([]);
+      }
+    }
+  });
+  it('atribuye errores al campo correcto y no expone entradas desconocidas', () => {
+    const draft = loadRequest().draft;
+    expect(loadRunDraftIssues({ ...draft, targetTps: 6 }).map((issue) => issue.field)).toEqual([
+      'targetTps',
+    ]);
+    expect(
+      loadRunDraftIssues({ ...draft, maxTransactions: 101 }).map((issue) => issue.field),
+    ).toEqual(['maxTransactions']);
+    expect(loadRunDraftIssues({ ...draft, extra: 'PRIVATE_INPUT' })).toEqual([
+      {
+        field: 'draft',
+        message: 'Revisa el tipo de corrida, los perfiles ATM y los campos admitidos.',
+      },
+    ]);
+    expect(loadRunDraftIssues(null)).toHaveLength(1);
+    expect(
+      loadRunDraftIssues({ ...draft, operation: { toString: null, valueOf: null } }).map(
+        (issue) => issue.field,
+      ),
+    ).toEqual(['operation']);
+    expect(
+      loadRunDraftIssues({ ...draft, operation: 'WITHDRAWAL', amount: '0.00', concurrency: 5 }).map(
+        (issue) => issue.field,
+      ),
+    ).toEqual(['amount', 'concurrency']);
   });
   it.each(['BALANCE', 'WITHDRAWAL'] as const)(
     'acepta los límites inclusivos en UI y Main para %s',

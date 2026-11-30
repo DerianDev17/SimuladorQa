@@ -20,7 +20,7 @@ const topics = [
   {
     id: 'load',
     title: 'Carga y resultados',
-    text: 'Corridas carga estrés reportes métricas evidencia',
+    text: 'Corridas carga estrés TPS ritmo límites inicio timeout reportes métricas evidencia',
   },
 ] as const;
 
@@ -131,6 +131,24 @@ export function InternalHelpView() {
               <p>
                 Configura la corrida en Carga y estrés y revisa los requisitos indicados antes de
                 iniciarla. Guardar una configuración no inicia tráfico.
+              </p>
+              <p>
+                TPS objetivo está visible en el formulario básico: admite de 0,1 a 5, incluidos 4 y
+                5 TPS. Puedes elegir un preset o escribir el valor. Revisa el resumen de cantidad y
+                duración: la prueba termina al alcanzar el primer límite. Modo avanzado permite
+                ajustar esos límites y la rampa.
+              </p>
+              <p>
+                Si Iniciar prueba está deshabilitado, revisa Antes de iniciar. Un error de cantidad,
+                tarjeta o estado no significa que el TPS esté rechazado. Actualizar estado de carga
+                consulta la corrida sin iniciar otra. Si el inicio queda incierto, conserva su
+                referencia y espera la confirmación; no repitas el envío.
+              </p>
+              <p>
+                El TPS objetivo es un ritmo solicitado. El chip prepara una operación a la vez y el
+                enlace QA comparte una conexión financiera. Los retiros son secuenciales. El
+                rendimiento medido puede ser menor; consulta el resultado y los tiempos por etapa
+                para identificar dónde se empleó el tiempo.
               </p>
               <p>
                 Consulta las corridas cerradas en Reportería y auditoría → Reportes → Carga y

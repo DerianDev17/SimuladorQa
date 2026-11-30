@@ -9,7 +9,6 @@ import type {
   LoadTestMode,
   LoadTestOperation,
 } from '../../../../packages/domain/src/load-test';
-import { isWithdrawalAmount } from '../../../../packages/domain/src/withdrawal';
 import {
   LOAD_TEST_LOCAL_MIN_TPS,
   LOAD_TEST_LOCAL_MAX_TPS,
@@ -18,6 +17,7 @@ import {
   LOAD_RUN_MAX_OPERATIONS,
   LOAD_RUN_MAX_SECONDS,
   LOAD_RUN_MAX_CONCURRENCY,
+  loadRunDraftIssues,
   parseLoadRunRequest,
 } from '../../../../packages/domain/src/load-run';
 import type { LoadRunSnapshot } from '../../../../packages/domain/src/load-run';
@@ -34,7 +34,7 @@ interface Props {
   onBusyChange(busy: boolean): void;
   onOpenReports(): void;
 }
-type Preset = 'QUICK' | 'ONE' | 'THREE' | 'FIVE' | 'CUSTOM';
+type Preset = 'QUICK' | 'ONE' | 'THREE' | 'FOUR' | 'FIVE' | 'CUSTOM';
 const presets = [
   {
     id: 'QUICK',
@@ -57,6 +57,14 @@ const presets = [
     title: '3 TPS',
     detail: '60 segundos · carga moderada',
     tps: 3,
+    seconds: 60,
+    count: 100,
+  },
+  {
+    id: 'FOUR',
+    title: '4 TPS',
+    detail: '60 segundos · hasta 100 operaciones',
+    tps: 4,
     seconds: 60,
     count: 100,
   },
@@ -89,6 +97,10 @@ export function LoadTestView({ environment, atms, disabled, onBusyChange, onOpen
   const [card, setCard] = useState<TransactionCard>();
   const [run, setRun] = useState<LoadRunSnapshot | null>(null);
   const [error, setError] = useState<string>();
+  const [statusError, setStatusError] = useState<string>();
+  const [checkingStatus, setCheckingStatus] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const stopPending = useRef(false);
   const [starting, setStarting] = useState(false);
   const [statusReady, setStatusReady] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -142,15 +154,18 @@ export function LoadTestView({ environment, atms, disabled, onBusyChange, onOpen
     const refresh = async () => {
       if (pending) return;
       pending = true;
+      setCheckingStatus(true);
       const version = statusVersion.current;
       const result = await client.call((api) => api.getLoadRun());
       pending = false;
       if (!live) return;
+      setCheckingStatus(false);
       if (version !== statusVersion.current) {
         timer = setTimeout(() => void refresh(), 1000);
         return;
       }
       setStatusReady(result.ok);
+      setStatusError(result.ok ? undefined : result.error.message);
       if (result.ok) {
         setRun(result.value);
         if (pendingStart.current && result.value?.requestId === pendingStart.current) {
@@ -161,7 +176,7 @@ export function LoadTestView({ environment, atms, disabled, onBusyChange, onOpen
           setError(undefined);
           setCard(undefined);
         }
-      } else setError(result.error.message);
+      }
       const pollingActive =
         pendingStart.current ||
         !result.ok ||
@@ -189,44 +204,19 @@ export function LoadTestView({ environment, atms, disabled, onBusyChange, onOpen
       cardReadId: card.readId,
       draft,
     });
+  const draftIssues = loadRunDraftIssues(draft);
+  const fieldIssue = (field: string) => draftIssues.find((issue) => issue.field === field);
   const issues = [
-    ...(operation === 'WITHDRAWAL' && !isWithdrawalAmount(amount)
-      ? ['Ingresa un monto de retiro entre 0.01 y 9999999999.99 USD, con punto y dos decimales.']
-      : []),
-    ...(!Number.isInteger(Number(concurrency)) ||
-    Number(concurrency) < 1 ||
-    Number(concurrency) > LOAD_RUN_MAX_CONCURRENCY
-      ? ['La concurrencia debe estar entre 1 y 5 operaciones.']
-      : []),
+    ...draftIssues.map((issue) => issue.message),
     ...(environment !== 'QA' ? ['Selecciona el ambiente QA.'] : []),
-    ...(!atmIds.length ? ['Selecciona un ATM QA.'] : []),
+    ...(disabled ? ['Espera a que termine la operación actual o se carguen los perfiles.'] : []),
     ...(atmIds.some((id) => !available.some((atm) => atm.id === id))
       ? ['Uno de los ATM seleccionados ya no está disponible. Vuelve a seleccionar los perfiles.']
       : []),
-    ...(Number(count) < atmIds.length
-      ? ['La cantidad debe permitir al menos una operación por ATM seleccionado.']
-      : []),
     ...(!card ? ['Lee y selecciona la tarjeta física QA.'] : []),
-    ...(Number(count) < 1 ||
-    Number(count) > LOAD_RUN_MAX_OPERATIONS ||
-    !Number.isSafeInteger(Number(count))
-      ? ['La cantidad debe estar entre 1 y ' + LOAD_RUN_MAX_OPERATIONS + '.']
-      : []),
-    ...(!Number.isFinite(Number(tps)) ||
-    Number(tps) < LOAD_TEST_LOCAL_MIN_TPS ||
-    Number(tps) > LOAD_TEST_LOCAL_MAX_TPS
-      ? ['El objetivo debe estar entre 0,1 y 5 TPS.']
-      : []),
-    ...(Number(duration) < 1 ||
-    Number(duration) > LOAD_RUN_MAX_SECONDS ||
-    !Number.isSafeInteger(Number(duration))
-      ? ['La duración debe estar entre 1 y ' + LOAD_RUN_MAX_SECONDS + ' segundos.']
-      : []),
-    ...(mode === 'STRESS' &&
-    (!Number.isSafeInteger(Number(ramp)) || Number(ramp) < 1 || Number(ramp) >= Number(duration))
-      ? ['El aumento gradual debe durar menos que la prueba.']
-      : []),
+    ...(!statusReady ? ['Comprueba el estado de carga antes de iniciar.'] : []),
   ];
+  const intervalMs = !fieldIssue('targetTps') ? Math.round(1000 / draft.targetTps) : null;
   function choosePreset(id: Exclude<Preset, 'CUSTOM'>) {
     const choice = presets.find((item) => item.id === id)!;
     setPreset(id);
@@ -255,7 +245,16 @@ export function LoadTestView({ environment, atms, disabled, onBusyChange, onOpen
     setError(undefined);
   }
   async function start() {
-    if (!valid || !card || locked || disabled || !statusReady || environment !== 'QA') return;
+    if (
+      pendingStart.current ||
+      !valid ||
+      !card ||
+      locked ||
+      disabled ||
+      !statusReady ||
+      environment !== 'QA'
+    )
+      return;
     const requestId = crypto.randomUUID();
     pendingStart.current = requestId;
     statusVersion.current++;
@@ -292,10 +291,14 @@ export function LoadTestView({ environment, atms, disabled, onBusyChange, onOpen
     setStarting(false);
   }
   async function stop() {
-    if (!run) return;
+    if (!run || stopPending.current || run.state === 'STOPPING') return;
+    stopPending.current = true;
+    setStopping(true);
     statusVersion.current++;
     const result = await client.call((api) => api.stopLoadRun({ runId: run.runId }));
+    stopPending.current = false;
     if (!mounted.current) return;
+    setStopping(false);
     statusVersion.current++;
     if (result.ok) {
       setRun(result.value);
@@ -454,6 +457,36 @@ export function LoadTestView({ environment, atms, disabled, onBusyChange, onOpen
                 </label>
               )}
             </div>
+            <div className="load-rate-control">
+              <label>
+                TPS objetivo
+                <input
+                  type="number"
+                  min={LOAD_TEST_LOCAL_MIN_TPS}
+                  max={LOAD_TEST_LOCAL_MAX_TPS}
+                  step="0.1"
+                  aria-invalid={!!fieldIssue('targetTps')}
+                  aria-describedby="load-tps-help"
+                  value={tps}
+                  disabled={locked || disabled}
+                  onChange={(event) => {
+                    setTps(event.target.value);
+                    setPreset('CUSTOM');
+                  }}
+                />
+              </label>
+              <div id="load-tps-help" className="load-rate-help" aria-live="polite">
+                <strong>
+                  {fieldIssue('targetTps')
+                    ? 'Revisa el objetivo TPS'
+                    : `Intervalo objetivo: ${intervalMs} ms${mode === 'STRESS' ? ' al final de la rampa' : ''}`}
+                </strong>
+                <span>
+                  {fieldIssue('targetTps')?.message ??
+                    'Rango admitido: 0,1–5 TPS. El ritmo real depende del chip y del host.'}
+                </span>
+              </div>
+            </div>
             <div className="load-preset-grid">
               {presets.map((item) => (
                 <button
@@ -546,21 +579,6 @@ export function LoadTestView({ environment, atms, disabled, onBusyChange, onOpen
                   />
                 </label>
                 <label>
-                  TPS objetivo
-                  <input
-                    type="number"
-                    min={LOAD_TEST_LOCAL_MIN_TPS}
-                    max={LOAD_TEST_LOCAL_MAX_TPS}
-                    step="0.1"
-                    value={tps}
-                    disabled={locked || disabled}
-                    onChange={(event) => {
-                      setTps(event.target.value);
-                      setPreset('CUSTOM');
-                    }}
-                  />
-                </label>
-                <label>
                   Duración máxima (segundos)
                   <input
                     type="number"
@@ -604,10 +622,57 @@ export function LoadTestView({ environment, atms, disabled, onBusyChange, onOpen
               </div>
             </div>
           )}
-          {((!active && issues.length > 0) || error || uncertain) && (
-            <div className="load-validation" role="status">
+          <section className="load-plan-summary" aria-label="Resumen de la próxima prueba">
+            <strong>
+              {mode === 'STRESS' ? 'Aumento gradual' : 'Carga sostenida'} ·{' '}
+              {operation === 'WITHDRAWAL' ? 'Retiro' : 'Saldo'}
+            </strong>
+            <dl>
+              <div>
+                <dt>TPS objetivo</dt>
+                <dd>{fieldIssue('targetTps') ? 'Por corregir' : draft.targetTps}</dd>
+              </div>
+              <div>
+                <dt>Máximo</dt>
+                <dd>
+                  {fieldIssue('maxTransactions')
+                    ? 'Por corregir'
+                    : `${draft.maxTransactions} operaciones`}
+                </dd>
+              </div>
+              <div>
+                <dt>Duración</dt>
+                <dd>
+                  {fieldIssue('durationSeconds') ? 'Por corregir' : `${draft.durationSeconds} s`}
+                </dd>
+              </div>
+              <div>
+                <dt>En curso</dt>
+                <dd>{fieldIssue('concurrency') ? 'Por corregir' : draft.concurrency}</dd>
+              </div>
+            </dl>
+            <p>
+              Termina al alcanzar la cantidad o la duración, lo que ocurra primero. Los TPS medidos
+              aparecerán en el resultado.
+            </p>
+          </section>
+          {((!active && issues.length > 0) || error || statusError || uncertain) && (
+            <div className="load-validation" id="load-validation" role="status">
+              <strong>
+                {uncertain
+                  ? 'Inicio por confirmar'
+                  : active
+                    ? 'Revisa el estado'
+                    : 'Antes de iniciar'}
+              </strong>
               {!active && issues.map((issue) => <p key={issue}>{issue}</p>)}
               {error && <p role="alert">{error}</p>}
+              {statusError && <p role="alert">{statusError}</p>}
+              {pendingStart.current && uncertain && (
+                <p>
+                  Referencia de inicio: <code>{pendingStart.current}</code>
+                </p>
+              )}
               {uncertain && (
                 <p role="alert">
                   No se confirmó el inicio. Consulta el estado antes de otra solicitud.
@@ -616,9 +681,23 @@ export function LoadTestView({ environment, atms, disabled, onBusyChange, onOpen
             </div>
           )}
           <div className="load-run-actions">
+            <span className="load-start-state">
+              {locked
+                ? active
+                  ? 'Prueba en curso'
+                  : 'Verificando el inicio'
+                : valid && statusReady && !disabled && environment === 'QA'
+                  ? 'Formulario completo · se validará al iniciar'
+                  : 'Completa las verificaciones indicadas'}
+            </span>
             <button
               className="primary"
               disabled={!valid || disabled || locked || !statusReady || environment !== 'QA'}
+              aria-describedby={
+                (!active && issues.length) || error || statusError || uncertain
+                  ? 'load-validation'
+                  : undefined
+              }
               onClick={() => void start()}
             >
               <Icon name="arrow" size={16} />
@@ -627,13 +706,18 @@ export function LoadTestView({ environment, atms, disabled, onBusyChange, onOpen
             {active && (
               <button
                 className="secondary"
-                disabled={run.state === 'STOPPING'}
+                disabled={stopping || run.state === 'STOPPING'}
                 onClick={() => void stop()}
               >
-                {run.state === 'STOPPING' ? 'Deteniendo…' : 'Detener prueba'}
+                {stopping || run.state === 'STOPPING' ? 'Deteniendo…' : 'Detener prueba'}
               </button>
             )}
           </div>
+          {(!statusReady || uncertain || statusError) && (
+            <button disabled={checkingStatus} onClick={() => refreshStatus.current()}>
+              {checkingStatus ? 'Consultando estado…' : 'Actualizar estado de carga'}
+            </button>
+          )}
           <small className="load-test-hint">
             Máximo local: 100 operaciones, 5 TPS objetivo y una tarjeta física. La corrida se
             detiene al primer rechazo o error; no hay reintentos automáticos.
