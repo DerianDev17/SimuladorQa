@@ -1,7 +1,14 @@
 import type {
   SwitchConnectionSnapshot,
   SwitchDisconnectReason,
+  SwitchLogEntry,
+  SwitchLogSnapshot,
 } from '../../../../packages/domain/src/switch-connection';
+
+export interface SwitchConnectionLog {
+  record(entry: SwitchLogEntry): void;
+  snapshot(): SwitchLogSnapshot;
+}
 
 export interface SwitchConnectionPort {
   snapshot(): SwitchConnectionSnapshot;

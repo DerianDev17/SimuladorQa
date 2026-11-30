@@ -61,8 +61,11 @@ import type { BalanceExecutionContext } from './financial-execution-context';
 import type { FinancialExecutionPort } from './financial-execution-port';
 import type { SessionMessagePort } from './session-message-port';
 import type { SessionMessages } from '../../../../packages/shared/src/session-messages';
-import type { SwitchConnectionPort } from './switch-connection-port';
-import type { SwitchConnectionSnapshot } from '../../../../packages/domain/src/switch-connection';
+import type { SwitchConnectionPort, SwitchConnectionLog } from './switch-connection-port';
+import type {
+  SwitchConnectionSnapshot,
+  SwitchConnectionEvent,
+} from '../../../../packages/domain/src/switch-connection';
 import {
   parseWithdrawalContextRequest,
   parseWithdrawalExecutionRequest,
@@ -109,6 +112,7 @@ export class DesktopApplication {
     private readonly depositService?: FinancialExecutionPort,
     private readonly atmInspection?: AtmInspectionPort,
     private readonly readCache?: ReadCachePort,
+    private readonly switchLog?: SwitchConnectionLog,
   ) {}
 
   private snapshot(preferences: Preferences): AppSnapshot {
@@ -375,45 +379,86 @@ export class DesktopApplication {
     return this.queue.run(async () => {
       if (parseEnvironmentRequest(payload) !== 'QA')
         return failure('FORBIDDEN', 'La conexión al Switch está disponible en QA.');
+      let endpoint: SwitchConnectionSnapshot['endpoint'] = null;
+      const blocked = (event: SwitchConnectionEvent, result: Result<never>) => {
+        if (action === 'connect')
+          this.switchLog?.record({
+            at: this.identity.now(),
+            connectionId: this.identity.uuid(),
+            event,
+            endpoint,
+            origin: null,
+            deadlineMs: null,
+            elapsedMs: 0,
+            osCode: null,
+          });
+        return result;
+      };
       if (action !== 'status' && this.balanceBusy)
-        return failure(
-          'CONFLICT',
-          'Espera el resultado de la transacción antes de cambiar la conexión.',
+        return blocked(
+          'CONNECTION_BUSY',
+          failure(
+            'CONFLICT',
+            'Espera el resultado de la transacción antes de cambiar la conexión.',
+          ),
         );
       try {
         if ((await this.store.read()).environment !== 'QA')
-          return failure('CONFLICT', 'El ambiente cambió. Abre la conexión desde QA.');
+          return blocked(
+            'WRONG_ENVIRONMENT',
+            failure('CONFLICT', 'El ambiente cambió. Abre la conexión desde QA.'),
+          );
         if (!this.switchConnection)
-          return failure('SERVICE_UNAVAILABLE', 'El servicio de conexión no está disponible.');
+          return blocked(
+            'SETUP_UNAVAILABLE',
+            failure('SERVICE_UNAVAILABLE', 'El servicio de conexión no está disponible.'),
+          );
         if (action === 'connect') {
           const setup = await this.sendConfiguration?.read('QA');
           if (!setup)
-            return failure('SERVICE_UNAVAILABLE', 'La configuración de envío no está disponible.');
-          if (!setup.ok) return setup;
+            return blocked(
+              'SETUP_UNAVAILABLE',
+              failure('SERVICE_UNAVAILABLE', 'La configuración de envío no está disponible.'),
+            );
+          if (!setup.ok) return blocked('SETUP_UNAVAILABLE', setup);
           const configuration = setup.value.configuration;
           if (!configuration)
-            return failure(
-              'CONFLICT',
-              'No hay una configuración de conexión guardada. Abre Configuración para definirla.',
+            return blocked(
+              'SETUP_MISSING',
+              failure(
+                'CONFLICT',
+                'No hay una configuración de conexión guardada. Abre Configuración para definirla.',
+              ),
             );
+          endpoint = configuration.endpoint;
           if (setup.value.status !== 'CONFIGURED_BLOCKED')
-            return failure(
-              'CONFLICT',
-              'El destino guardado no coincide con el documentado. Actualízalo en Configuración.',
+            return blocked(
+              'DESTINATION_CHANGED',
+              failure(
+                'CONFLICT',
+                'El destino guardado no coincide con el documentado. Actualízalo en Configuración.',
+              ),
             );
           if (configuration.connectDeadlineMs === null)
-            return failure('CONFLICT', 'Define el plazo de conexión en Configuración.');
+            return blocked(
+              'DEADLINE_MISSING',
+              failure('CONFLICT', 'Define el plazo de conexión en Configuración.'),
+            );
           this.switchConnection.connect({
             environment: 'QA',
             endpoint: configuration.endpoint,
             connectDeadlineMs: configuration.connectDeadlineMs,
           });
         } else if (action === 'disconnect') this.switchConnection.disconnect('USER_DISCONNECTED');
-        return { ok: true, value: this.switchConnection.snapshot() };
-      } catch {
-        return failure(
-          'SERVICE_UNAVAILABLE',
-          'No se pudo comprobar o cambiar la conexión al Switch.',
+        const snapshot = this.switchConnection.snapshot();
+        if (this.switchLog) snapshot.log = this.switchLog.snapshot();
+        return { ok: true, value: snapshot };
+      } catch (error) {
+        return blocked(
+          error instanceof Error && error.message === 'QA_CONNECTION_BUSY'
+            ? 'CONNECTION_BUSY'
+            : 'SETUP_UNAVAILABLE',
+          failure('SERVICE_UNAVAILABLE', 'No se pudo comprobar o cambiar la conexión al Switch.'),
         );
       }
     });

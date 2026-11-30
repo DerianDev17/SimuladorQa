@@ -78,6 +78,9 @@ test('el indicador sigue un socket real y ofrece conexión independiente del PIN
     expect(invalid.ok).toBe(false);
     for (const peer of peers) peer.end();
     await expect(panel).toContainText('Desconectado');
+    await panel.getByText('Registro de conexión', { exact: true }).click();
+    await expect(panel.getByText('El servidor cerró la conexión.', { exact: true })).toBeVisible();
+    await expect(panel.getByText('PEER_CLOSED', { exact: true })).toBeVisible();
     await window.getByRole('button', { name: 'Conectar', exact: true }).click();
     await expect(panel).toContainText('Conectado');
     await window.getByRole('button', { name: 'Desconectar', exact: true }).click();

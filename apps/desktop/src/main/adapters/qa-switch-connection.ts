@@ -4,8 +4,10 @@ import { isIPv4, Socket } from 'node:net';
 import type {
   SwitchConnectionSnapshot,
   SwitchDisconnectReason,
+  SwitchConnectionEvent,
 } from '../../../../../packages/domain/src/switch-connection';
-import type { SwitchConnectionPort } from '../switch-connection-port';
+import { switchSocketCode } from '../../../../../packages/domain/src/switch-connection';
+import type { SwitchConnectionLog, SwitchConnectionPort } from '../switch-connection-port';
 import type { BalanceTransport } from '../balance-ports';
 import { isUuid } from '../../../../../packages/domain/src/catalogs';
 import { LOAD_RUN_MAX_CONCURRENCY } from '../../../../../packages/domain/src/load-run';
@@ -38,7 +40,10 @@ export class QaSwitchConnection implements SwitchConnectionPort {
   private transportRevision = 0;
   private transportTail: Promise<void> = Promise.resolve();
   private transportFailed = false;
-  constructor(private readonly socketFactory: () => Socket = () => new Socket()) {}
+  constructor(
+    private readonly socketFactory: () => Socket = () => new Socket(),
+    private readonly log?: SwitchConnectionLog,
+  ) {}
 
   snapshot(): SwitchConnectionSnapshot {
     return structuredClone({ ...this.current, observedAt: new Date().toISOString() });
@@ -67,18 +72,18 @@ export class QaSwitchConnection implements SwitchConnectionPort {
         return;
       throw Error('QA_CONNECTION_BUSY');
     }
-    const socket = this.socketFactory();
     this.revision++;
     this.lastRequest = structuredClone(request);
-    this.closed = new Promise<void>((resolve) => socket.once('close', () => resolve()));
     const decoder = new CapturedVisaFraming().decoder();
     const codec = new VisaNetworkManagement();
     const prefix = Buffer.alloc(64);
     let prefixUsed = 0,
       settled = false;
+    const connectionId = randomUUID();
+    const started = performance.now();
     this.current = {
       environment: 'QA',
-      connectionId: randomUUID(),
+      connectionId,
       state: 'CONNECTING',
       endpoint: { ...request.endpoint },
       localEndpoint: null,
@@ -89,10 +94,41 @@ export class QaSwitchConnection implements SwitchConnectionPort {
       bytesReceived: 0,
       networkMessage: null,
     };
-    const finish = (reason: SwitchDisconnectReason) => {
+    let socket: Socket;
+    const record = (event: SwitchConnectionEvent, osCode: unknown = null) => {
+      const local = this.current.localEndpoint;
+      this.log?.record({
+        at: new Date().toISOString(),
+        connectionId,
+        event,
+        endpoint: request.endpoint,
+        origin: local ? { host: local.address, port: local.port } : null,
+        deadlineMs: request.connectDeadlineMs,
+        elapsedMs: Math.round(performance.now() - started),
+        osCode: switchSocketCode(osCode),
+      });
+    };
+    record('CONNECTING');
+    try {
+      socket = this.socketFactory();
+    } catch {
+      this.current.state = 'DISCONNECTED';
+      this.current.reason = 'SOCKET_ERROR';
+      this.current.disconnectedAt = new Date().toISOString();
+      record('SOCKET_ERROR');
+      return;
+    }
+    this.closed = new Promise<void>((resolve) => socket.once('close', () => resolve()));
+    const captureOrigin = () => {
+      if (socket.localAddress && socket.localAddress !== '0.0.0.0' && socket.localPort)
+        this.current.localEndpoint = { address: socket.localAddress, port: socket.localPort };
+    };
+    const finish = (reason: SwitchDisconnectReason, osCode?: string) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      captureOrigin();
+      record(reason, osCode);
       socket.destroy();
       try {
         decoder.finish();
@@ -112,8 +148,8 @@ export class QaSwitchConnection implements SwitchConnectionPort {
       clearTimeout(timer);
       this.current.state = 'CONNECTED';
       this.current.connectedAt = new Date().toISOString();
-      if (socket.localAddress && socket.localPort)
-        this.current.localEndpoint = { address: socket.localAddress, port: socket.localPort };
+      captureOrigin();
+      record('CONNECTED');
     });
     socket.on('data', (chunk: Buffer) => {
       try {
@@ -160,13 +196,16 @@ export class QaSwitchConnection implements SwitchConnectionPort {
     });
     socket.once('error', (error: NodeJS.ErrnoException) =>
       finish(
-        error.code === 'ECONNREFUSED'
-          ? 'REFUSED'
-          : ['ENETUNREACH', 'EHOSTUNREACH'].includes(error.code ?? '')
-            ? 'UNREACHABLE'
-            : ['EACCES', 'EPERM'].includes(error.code ?? '')
-              ? 'PERMISSION'
-              : 'SOCKET_ERROR',
+        error.code === 'ETIMEDOUT' && this.current.state === 'CONNECTING'
+          ? 'CONNECT_TIMEOUT'
+          : error.code === 'ECONNREFUSED'
+            ? 'REFUSED'
+            : ['ENETUNREACH', 'EHOSTUNREACH'].includes(error.code ?? '')
+              ? 'UNREACHABLE'
+              : ['EACCES', 'EPERM'].includes(error.code ?? '')
+                ? 'PERMISSION'
+                : 'SOCKET_ERROR',
+        error.code,
       ),
     );
     socket.once('close', () => finish('PEER_CLOSED'));

@@ -236,7 +236,11 @@ describe('estado de conexión QA', () => {
     vi.useFakeTimers();
     const socket = new Socket();
     vi.spyOn(socket, 'connect').mockImplementation(() => socket);
-    const connection = new QaSwitchConnection(() => socket);
+    const record = vi.fn();
+    const connection = new QaSwitchConnection(() => socket, {
+      record,
+      snapshot: () => ({ entries: [], storageError: false }),
+    });
     connection.connect(request);
     expect(connection.snapshot().state).toBe('CONNECTING');
     await vi.advanceTimersByTimeAsync(501);
@@ -246,11 +250,24 @@ describe('estado de conexión QA', () => {
     });
     socket.emit('connect');
     expect(connection.snapshot().state).toBe('DISCONNECTED');
+    expect(record.mock.calls.map(([entry]) => entry.event)).toEqual([
+      'CONNECTING',
+      'CONNECT_TIMEOUT',
+    ]);
+    expect(record.mock.calls[1]![0]).toMatchObject({
+      connectionId: connection.snapshot().connectionId,
+      deadlineMs: 500,
+      osCode: null,
+    });
   });
   it('sanitiza errores y entrega snapshots independientes', () => {
     const socket = new Socket();
     vi.spyOn(socket, 'connect').mockImplementation(() => socket);
-    const connection = new QaSwitchConnection(() => socket);
+    const record = vi.fn();
+    const connection = new QaSwitchConnection(() => socket, {
+      record,
+      snapshot: () => ({ entries: [], storageError: false }),
+    });
     connection.connect(request);
     const copy = connection.snapshot();
     copy.endpoint!.port = 1;
@@ -261,5 +278,9 @@ describe('estado de conexión QA', () => {
       endpoint: request.endpoint,
     });
     expect(JSON.stringify(connection.snapshot())).not.toContain('PRIVATE_SOCKET_DETAILS');
+    expect(record).toHaveBeenLastCalledWith(
+      expect.objectContaining({ event: 'REFUSED', osCode: 'ECONNREFUSED' }),
+    );
+    expect(JSON.stringify(record.mock.calls)).not.toContain('PRIVATE_SOCKET_DETAILS');
   });
 });

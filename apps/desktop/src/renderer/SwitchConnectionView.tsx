@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { Environment } from '../../../../packages/domain/src/index';
 import type {
   SwitchConnectionSnapshot,
-  SwitchDisconnectReason,
+  SwitchConnectionEvent,
+  SwitchLogSnapshot,
 } from '../../../../packages/domain/src/switch-connection';
 import type { DesktopClient } from './desktop-client';
 
@@ -72,7 +73,15 @@ export function useSwitchConnection(client: DesktopClient, environment?: Environ
   return { connection, error: actionError ?? pollError, pending, pendingAction, change };
 }
 
-const reasons: Record<SwitchDisconnectReason, string> = {
+const reasons: Record<SwitchConnectionEvent, string> = {
+  CONNECTING: 'Intento de conexión TCP.',
+  CONNECTED: 'Conexión TCP establecida.',
+  SETUP_UNAVAILABLE: 'El servicio local o su configuración no están disponibles.',
+  SETUP_MISSING: 'Falta la configuración de envío de la estación.',
+  DESTINATION_CHANGED: 'El destino guardado difiere del documentado.',
+  DEADLINE_MISSING: 'Falta definir el plazo de conexión.',
+  CONNECTION_BUSY: 'La estación tiene una operación en curso.',
+  WRONG_ENVIRONMENT: 'La estación cambió de ambiente.',
   USER_DISCONNECTED: 'Desconectado por el operador.',
   ENVIRONMENT_CHANGED: 'Conexión cerrada al cambiar de ambiente.',
   CONFIGURATION_CHANGED: 'Configuración actualizada. Pulsa Conectar para usar los nuevos ajustes.',
@@ -88,6 +97,54 @@ const reasons: Record<SwitchDisconnectReason, string> = {
   UNSUPPORTED_FRAME: 'Se recibió un mensaje fuera del perfil de gestión soportado.',
   RECEIVE_LIMIT: 'Conexión cerrada por exceder el límite de recepción.',
 };
+
+const localTime = new Intl.DateTimeFormat('es-EC', { dateStyle: 'short', timeStyle: 'medium' });
+
+export function SwitchConnectionHistory({ log }: { log: SwitchLogSnapshot }) {
+  return (
+    <details className="switch-connection-history">
+      <summary>Registro de conexión</summary>
+      {log.storageError && (
+        <p role="alert">
+          El archivo de registro no está disponible. Los eventos de esta sesión se muestran en
+          memoria.
+        </p>
+      )}
+      {log.entries.length === 0 ? (
+        <p>Aún no hay intentos registrados.</p>
+      ) : (
+        <ol>
+          {[...log.entries].reverse().map((entry) => (
+            <li key={entry.connectionId + entry.event}>
+              <time dateTime={entry.at}>{localTime.format(new Date(entry.at))}</time>
+              <strong>{reasons[entry.event]}</strong>
+              <code>
+                {entry.event}
+                {entry.osCode && ' · ' + entry.osCode}
+              </code>
+              {entry.endpoint && (
+                <span>
+                  Destino {entry.endpoint.host}:{entry.endpoint.port}
+                </span>
+              )}
+              {entry.origin && (
+                <span>
+                  Origen {entry.origin.host}:{entry.origin.port}
+                </span>
+              )}
+              {entry.deadlineMs !== null && (
+                <span>
+                  {entry.elapsedMs} ms transcurridos · plazo {entry.deadlineMs} ms
+                </span>
+              )}
+              <small>Intento {entry.connectionId}</small>
+            </li>
+          ))}
+        </ol>
+      )}
+    </details>
+  );
+}
 
 export function SwitchConnectionView({
   connection,
@@ -155,6 +212,7 @@ export function SwitchConnectionView({
             ? 'Desconectar'
             : 'Conectar al Switch'}
       </button>
+      {connection?.log && <SwitchConnectionHistory log={connection.log} />}
     </section>
   );
 }

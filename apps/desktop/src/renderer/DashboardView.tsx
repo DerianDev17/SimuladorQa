@@ -6,6 +6,7 @@ import type { SwitchConnectionSnapshot } from '../../../../packages/domain/src/s
 import type { Result } from '../../../../packages/shared/src/contracts';
 import { DesktopClient } from './desktop-client';
 import { Icon } from './Icon';
+import { SwitchConnectionHistory } from './SwitchConnectionView';
 import './dashboard.css';
 
 const client = new DesktopClient(window.desktop);
@@ -171,6 +172,7 @@ export function DashboardView({
             </span>
             <strong>{readerError || !readerAvailable ? 'No disponible' : 'Disponible'}</strong>
           </div>
+          {connection?.log && <SwitchConnectionHistory log={connection.log} />}
         </section>
       </div>
       <section className="dashboard-feed" aria-label="Transacciones en vivo">

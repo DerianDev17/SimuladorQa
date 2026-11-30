@@ -5,6 +5,7 @@ import { SendConfigurationService } from '../../apps/desktop/src/main/send-confi
 import { QaSwitchConnection } from '../../apps/desktop/src/main/adapters/qa-switch-connection';
 import type { Preferences } from '../../apps/desktop/src/main/ports';
 import type { SendConfigurationFile } from '../../packages/domain/src/send-configuration';
+import type { SwitchLogEntry } from '../../packages/domain/src/switch-connection';
 import { networkEvidence } from '../helpers/network-evidence';
 
 async function fixture() {
@@ -43,6 +44,13 @@ async function fixture() {
       },
     });
   const connection = new QaSwitchConnection();
+  const entries: SwitchLogEntry[] = [];
+  const log = {
+    record: (entry: SwitchLogEntry) => {
+      entries.push(entry);
+    },
+    snapshot: () => ({ entries: structuredClone(entries), storageError: false }),
+  };
   const connect = vi.spyOn(connection, 'connect').mockImplementation(() => {});
   const disconnect = vi.spyOn(connection, 'disconnect').mockImplementation(() => {});
   const app = new DesktopApplication(
@@ -63,6 +71,12 @@ async function fixture() {
     setup,
     undefined,
     connection,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    log,
   );
   return { app, evidence, connect, disconnect, configure, setup, connection };
 }
@@ -131,6 +145,11 @@ describe('conexión por Main con destino derivado de configuración', () => {
       error: { code: 'CONFLICT' },
     });
     expect(connect).not.toHaveBeenCalled();
+    const status = await app.switchConnectionAction('status', { environment: 'QA' });
+    expect(status.ok && status.value.log?.entries.map((entry) => entry.event)).toEqual([
+      'DEADLINE_MISSING',
+      'DESTINATION_CHANGED',
+    ]);
   });
   it('rechaza producción, destino arbitrario y ambiente obsoleto antes de abrir socket', async () => {
     const { app, configure, connect, disconnect } = await fixture();

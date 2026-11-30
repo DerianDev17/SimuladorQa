@@ -53,6 +53,7 @@ import { inspectReader } from './adapters/windows-pcsc-reader';
 import { WindowsPcscMonitor } from './adapters/windows-pcsc-monitor';
 import { SimulatedCardReader } from './adapters/simulated-card-reader';
 import { QaSwitchConnection } from './adapters/qa-switch-connection';
+import { FileSwitchConnectionLog } from './infrastructure/switch-connection-log';
 import { WindowsCardSession } from './adapters/windows-card-session';
 import { CardIdentityService } from './card-identity-service';
 import { VirtualCardGeneratorService } from './virtual-card-generator-service';
@@ -74,6 +75,7 @@ let catalogs: WorkerCatalogStore | undefined;
 let observer: MediatorObserver | undefined;
 let cardReader: CardReaderMonitor | undefined;
 let switchConnection: QaSwitchConnection | undefined;
+let switchLog: FileSwitchConnectionLog | undefined;
 let cardIdentity: CardIdentityService | undefined;
 let balanceService: BalanceInquiryService | undefined;
 let depositService: DepositService | undefined;
@@ -320,7 +322,11 @@ void startupReady
       pinEntry,
       pinCipher,
     );
-    const connection = new QaSwitchConnection();
+    switchLog = new FileSwitchConnectionLog(
+      join(app.getPath('userData'), 'switch-connection.jsonl'),
+    );
+    await switchLog.initialize();
+    const connection = new QaSwitchConnection(undefined, switchLog);
     switchConnection = connection;
     const balanceTransport = new BalanceTcpTransport();
     const balanceJournal = new SqliteBalanceJournal(
@@ -391,6 +397,7 @@ void startupReady
         readAtmCatalog,
       ),
       readCache,
+      switchLog,
     );
     financialApplication = application;
     const transactionHistory = new TransactionHistoryService(
@@ -706,7 +713,7 @@ app.on('before-quit', (event) => {
     } finally {
       try {
         switchConnection?.disconnect('APP_CLOSED');
-        await drainBeforeQuit([sessionMessages.close()]);
+        await drainBeforeQuit([sessionMessages.close(), switchLog?.flush() ?? Promise.resolve()]);
         readCache?.close();
         observer?.close();
         cardReader?.close();

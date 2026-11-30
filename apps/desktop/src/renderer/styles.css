@@ -4090,3 +4090,30 @@ td {
 .load-history-actions {
   flex-wrap: wrap;
 }
+.switch-connection-history {
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.switch-connection-history summary {
+  cursor: pointer;
+  color: var(--primary, #1655a5);
+  font-weight: 600;
+}
+.switch-connection-history ol {
+  max-height: 18rem;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.switch-connection-history li {
+  display: grid;
+  gap: 3px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+}
+.switch-connection-history time,
+.switch-connection-history small {
+  color: var(--muted);
+}
