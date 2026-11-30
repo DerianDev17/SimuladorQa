@@ -6,7 +6,8 @@ import {
   transactions,
 } from './index';
 import type { DataBlocker, Environment, PreparationRequest, TransactionType } from './index';
-import { isRevision, isUuid, selectableAtms } from './catalogs';
+import { selectableAtms } from './catalogs';
+import { isRevision, isUuid } from './validation';
 import type { CatalogSnapshot } from './catalogs';
 import type { DestinationCompatibility, DestinationInspector } from './destination-compatibility';
 

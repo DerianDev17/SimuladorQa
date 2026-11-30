@@ -1,6 +1,10 @@
 import { isEnvironment, isRecord } from './index';
 import type { Environment } from './index';
 import type { SavedCase } from './saved-cases';
+import { isRevision, isUuid } from './validation';
+
+// Preserve the public imports used by existing adapters and UI consumers.
+export { isRevision, isUtcTimestamp, isUuid } from './validation';
 
 export const networkTypes = ['COONECTA', 'BANRED', 'EXTERNAL'] as const;
 export type NetworkType = (typeof networkTypes)[number];
@@ -84,22 +88,6 @@ export interface CatalogSnapshot {
   cases: SavedCase[];
 }
 
-export function isUuid(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
-  );
-}
-export function isRevision(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
-}
-export function isUtcTimestamp(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    !Number.isNaN(Date.parse(value)) &&
-    new Date(value).toISOString() === value
-  );
-}
 function hasKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
   return (
     Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key))

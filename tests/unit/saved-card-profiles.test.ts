@@ -32,6 +32,45 @@ const reading: CardIdentityReading = {
 };
 
 describe('perfiles locales de referencia de tarjetas', () => {
+  it.each([undefined, null, 1, {}, '', 'invalid', ' aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee1'])(
+    'rechaza identificadores inválidos en todos los comandos: %j',
+    (id) => {
+      expect(parseSaveCardProfileRequest({ readId: id, alias: 'Visa QA' })).toBeUndefined();
+      expect(
+        parseUpdateCardProfileRequest({ id, alias: 'Visa QA', defaultAccount: null }),
+      ).toBeUndefined();
+      expect(parseDeleteCardProfileRequest({ id })).toBeUndefined();
+    },
+  );
+
+  it.each([
+    '2026-11-30T12:00:00Z',
+    '2026-11-30T12:00:00.000+00:00',
+    '2026-02-29T12:00:00.000Z',
+    null,
+  ])('rechaza fechas no canónicas al crear y recuperar perfiles: %j', (savedAt) => {
+    const profile = createSavedCardProfile(
+      reading,
+      { readId: reading.readId, alias: 'Visa QA', defaultAccount: null },
+      'bbbbbbbb-cccc-4ddd-8eee-fffffffffff1',
+      '2026-11-30T12:00:00.000Z',
+    );
+    expect(profile).toBeDefined();
+    expect(
+      parseSavedCardProfileFile({ version: 2, profiles: [{ ...profile, savedAt }] }),
+    ).toBeUndefined();
+    if (typeof savedAt === 'string') {
+      expect(
+        createSavedCardProfile(
+          reading,
+          { readId: reading.readId, alias: 'Visa QA', defaultAccount: null },
+          profile!.id,
+          savedAt,
+        ),
+      ).toBeUndefined();
+    }
+  });
+
   it('el alias sugerido se puede guardar sin editar y limpia etiquetas del chip', () => {
     expect(suggestCardProfileAlias(reading)).toBe('VISA DEBIT - 2267');
     for (const applicationLabel of ['VISA/DEBIT', '•', 'A'.repeat(40), '1'.repeat(16)]) {

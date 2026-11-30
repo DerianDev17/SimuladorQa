@@ -1,5 +1,5 @@
 import { isRecord } from './index';
-import { isUuid } from './catalogs';
+import { isUuid } from './validation';
 import { parseQaSavingsContextRequest } from './financial-context';
 import { isWithdrawalAmount } from './withdrawal';
 import { balanceDeliveryUncertain } from './balance-inquiry';

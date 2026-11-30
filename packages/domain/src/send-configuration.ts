@@ -1,6 +1,6 @@
 import { isEnvironment, isRecord } from './index';
 import type { Environment } from './index';
-import { isUuid, isRevision } from './catalogs';
+import { isUuid, isRevision } from './validation';
 import type { NetworkEvidence } from './network-evidence';
 
 export type SendTrigger = 'ON_CLICK' | 'AFTER_REVIEW';

@@ -1,4 +1,5 @@
-import { catalogLimits, catalogText, isRevision, isUuid, type Entity } from './catalogs';
+import { catalogLimits, catalogText, type Entity } from './catalogs';
+import { isRevision, isUuid } from './validation';
 import { isRecord } from './index';
 import { parseBalanceExecutionRequest, type BalanceExecutionRequest } from './balance-inquiry';
 

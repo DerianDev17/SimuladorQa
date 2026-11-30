@@ -1,5 +1,5 @@
 import { isRecord } from './index';
-import { isUtcTimestamp, isUuid } from './catalogs';
+import { isUtcTimestamp, isUuid } from './validation';
 import { parseReversalMessages, type TransactionMessages } from './iso-message';
 
 export function isReversalDelay(value: unknown): value is number {

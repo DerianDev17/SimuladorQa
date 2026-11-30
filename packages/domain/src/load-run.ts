@@ -1,4 +1,4 @@
-import { isUuid } from './catalogs';
+import { isUuid } from './validation';
 import { isRecord } from './index';
 import {
   LOAD_TEST_LOCAL_MIN_TPS,

@@ -1,4 +1,5 @@
-import { catalogText, isRestrictedCatalogText, isRevision, isUuid } from './catalogs';
+import { catalogText, isRestrictedCatalogText } from './catalogs';
+import { isRevision, isUuid } from './validation';
 import type { CatalogRecord, CatalogSnapshot } from './catalogs';
 import { isEnvironment, isRecord, transactions } from './index';
 import type { Environment } from './index';

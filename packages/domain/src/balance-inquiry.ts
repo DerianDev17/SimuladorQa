@@ -1,6 +1,6 @@
 import { isRecord } from './index';
 import type { Scenario } from './index';
-import { isUuid, isUtcTimestamp } from './catalogs';
+import { isUuid, isUtcTimestamp } from './validation';
 import { parseQaSavingsContextRequest, type FinancialContextRequest } from './financial-context';
 import type { DepositDetails } from './deposit';
 import type { WithdrawalDetails } from './withdrawal';

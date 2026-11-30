@@ -1,8 +1,8 @@
 import type { AccountType } from './transaction-draft';
 import type { CardIdentityReading } from './card-reader';
 import { isRecord } from './index';
+import { isUtcTimestamp, isUuid } from './validation';
 
-const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const aliasPattern = /^[\p{L}\p{N} _.-]{2,40}$/u;
 const aidPattern = /^(?:[A-F0-9]{2}){5,16}$/;
 const labelPattern = /^[\p{L}\p{N} _./-]{1,32}$/u;
@@ -106,8 +106,7 @@ export function parseSaveCardProfileRequest(value: unknown): SaveCardProfileRequ
     !isRecord(value) ||
     (Object.keys(value).length !== 2 && Object.keys(value).length !== 3) ||
     Object.keys(value).some((key) => !['readId', 'alias', 'defaultAccount'].includes(key)) ||
-    typeof value.readId !== 'string' ||
-    !uuidPattern.test(value.readId) ||
+    !isUuid(value.readId) ||
     typeof value.alias !== 'string' ||
     !isValidCardProfileAlias(value.alias) ||
     (Object.hasOwn(value, 'defaultAccount') && !isOptionalAccountType(value.defaultAccount))
@@ -128,8 +127,7 @@ export function parseUpdateCardProfileRequest(
   if (
     !isRecord(value) ||
     Object.keys(value).length !== 3 ||
-    typeof value.id !== 'string' ||
-    !uuidPattern.test(value.id) ||
+    !isUuid(value.id) ||
     typeof value.alias !== 'string' ||
     !isValidCardProfileAlias(value.alias) ||
     !Object.hasOwn(value, 'defaultAccount') ||
@@ -146,10 +144,7 @@ export function parseUpdateCardProfileRequest(
 export function parseDeleteCardProfileRequest(
   value: unknown,
 ): DeleteCardProfileRequest | undefined {
-  return isRecord(value) &&
-    Object.keys(value).length === 1 &&
-    typeof value.id === 'string' &&
-    uuidPattern.test(value.id)
+  return isRecord(value) && Object.keys(value).length === 1 && isUuid(value.id)
     ? { id: value.id }
     : undefined;
 }
@@ -172,8 +167,7 @@ function parseSavedCardProfile(value: unknown, legacy = false): SavedCardProfile
   if (
     Object.keys(value).length !== expectedKeys.length ||
     expectedKeys.some((key) => !Object.hasOwn(value, key)) ||
-    typeof value.id !== 'string' ||
-    !uuidPattern.test(value.id) ||
+    !isUuid(value.id) ||
     typeof value.alias !== 'string' ||
     !aliasPattern.test(value.alias) ||
     /(?:\d[\s-]*){12,}/.test(value.alias) ||
@@ -194,9 +188,7 @@ function parseSavedCardProfile(value: unknown, legacy = false): SavedCardProfile
       )) ||
     (!legacy && parseRequirements(value.transactionDataRequirements) === undefined) ||
     (!legacy && !isOptionalAccountType(value.defaultAccount)) ||
-    typeof value.savedAt !== 'string' ||
-    Number.isNaN(Date.parse(value.savedAt)) ||
-    new Date(value.savedAt).toISOString() !== value.savedAt ||
+    !isUtcTimestamp(value.savedAt) ||
     value.scope !== 'QA_REFERENCE_ONLY'
   )
     return undefined;

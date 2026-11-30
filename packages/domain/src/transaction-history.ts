@@ -1,5 +1,5 @@
 import { isRecord } from './index';
-import { isUtcTimestamp, isUuid } from './catalogs';
+import { isUtcTimestamp, isUuid } from './validation';
 import type { BalanceExecution } from './balance-inquiry';
 
 export interface TransactionHistoryCursor {

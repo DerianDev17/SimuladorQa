@@ -1,5 +1,5 @@
 import { isRecord } from './index';
-import { isRevision, isUuid } from './catalogs';
+import { isRevision, isUuid } from './validation';
 import { parseDraftRequest, type DraftRequest } from './transaction-draft';
 
 export interface FinancialContextRequest {

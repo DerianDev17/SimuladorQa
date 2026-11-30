@@ -1,4 +1,4 @@
-import { isUuid, isUtcTimestamp } from './catalogs';
+import { isUuid, isUtcTimestamp } from './validation';
 import { isRecord } from './index';
 import { loadRunMetrics } from './load-run';
 import type { LoadRunSnapshot, LoadRunState } from './load-run';

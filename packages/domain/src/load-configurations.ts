@@ -1,4 +1,5 @@
-import { catalogText, isRevision, isUtcTimestamp, isUuid } from './catalogs';
+import { catalogText } from './catalogs';
+import { isRevision, isUtcTimestamp, isUuid } from './validation';
 import { isRecord } from './index';
 import { isRestrictedCaseText } from './saved-cases';
 import { parseLoadRunDraft } from './load-run';
