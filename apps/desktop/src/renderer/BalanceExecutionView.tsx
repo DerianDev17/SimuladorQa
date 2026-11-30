@@ -11,6 +11,7 @@ import {
   createWithdrawalReceipt,
   hostMoney,
   withdrawalFinancialNotes,
+  withdrawalSummary,
 } from '../../../../packages/domain/src/withdrawal-receipt';
 import { reversalOutcomeLabels } from '../../../../packages/domain/src/withdrawal-reversal';
 import './balance-execution.css';
@@ -27,6 +28,7 @@ export function BalanceExecutionView({
   onReceipt?: (execution: BalanceExecution) => void;
 }) {
   const approved = execution.outcome === 'APPROVED';
+  const withdrawal = withdrawalSummary(execution);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (execution.reversal?.outcome !== 'WAITING') return;
@@ -47,7 +49,7 @@ export function BalanceExecutionView({
       <Icon name="printer" size={17} /> Ver comprobante
     </button>
   );
-  const hostBalances = approved && (
+  const hostBalances = approved && (!execution.withdrawal || withdrawal) && (
     <section className="host-balances" aria-label="Saldos recibidos">
       <h3>
         {execution.reversal
@@ -69,9 +71,6 @@ export function BalanceExecutionView({
       ) : (
         <p>{withdrawalFinancialNotes.missingBalance}</p>
       )}
-      {execution.withdrawal && execution.balances.length > 0 && (
-        <p className="execution-note">{withdrawalFinancialNotes.balance}</p>
-      )}
     </section>
   );
   const details = (
@@ -86,40 +85,10 @@ export function BalanceExecutionView({
               : 'El resultado no está confirmado. Recupera esta referencia antes de preparar otro depósito.'}
         </p>
       )}
-      {execution.withdrawal && (
-        <>
-          <p className="execution-requested">
-            Monto solicitado: USD {execution.withdrawal.amount} · Ahorros
-          </p>
-          <dl className="withdrawal-amounts" aria-label="Importes del retiro">
-            <div className="withdrawal-authorized">
-              <dt>Monto autorizado</dt>
-              <dd>
-                {approved
-                  ? hostMoney(execution.withdrawal.currency, execution.withdrawal.amount)
-                  : 'Sin confirmar'}
-              </dd>
-              <small>
-                {approved ? 'Respuesta aprobada del host' : 'No hay autorización completa'}
-              </small>
-            </div>
-            <div>
-              <dt>Débito total</dt>
-              <dd className="amount-unavailable">No confirmado</dd>
-            </div>
-            <div>
-              <dt>Saldo restante</dt>
-              <dd className="amount-unavailable">
-                {approved
-                  ? execution.balances.length
-                    ? 'Sin identificar'
-                    : 'No informado'
-                  : 'Sin confirmar'}
-              </dd>
-            </div>
-          </dl>
-          {approved && <p className="execution-note">{withdrawalFinancialNotes.debit}</p>}
-        </>
+      {execution.withdrawal && (!compact || withdrawal) && (
+        <p className="execution-requested">
+          Monto solicitado: USD {execution.withdrawal.amount} · Ahorros
+        </p>
       )}
       {execution.outcome === 'REQUIRES_REVIEW' && !withdrawalHostNotApproved(execution) && (
         <p>
@@ -326,7 +295,7 @@ export function BalanceExecutionView({
                   : 'Acreditación sin confirmar.'}
               </p>
             )}
-            {execution.withdrawal && (
+            {execution.withdrawal && !withdrawal && (
               <strong>Monto solicitado: USD {execution.withdrawal.amount}</strong>
             )}
             <p>
@@ -345,6 +314,21 @@ export function BalanceExecutionView({
       )}
       {compact && !execution.withdrawal && hostBalances}
       {compact && blockers}
+      {withdrawal && (
+        <>
+          <dl className="withdrawal-amounts" aria-label="Importes del retiro">
+            {withdrawal.amounts.map(({ label, value }) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd className={value === null ? 'amount-unavailable' : undefined}>
+                  {value ?? 'No informado'}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <p className="execution-note">{withdrawalFinancialNotes.debit}</p>
+        </>
+      )}
       {compact ? (
         <details className="inline-details execution-full-details">
           <summary>Importes y detalle técnico</summary>

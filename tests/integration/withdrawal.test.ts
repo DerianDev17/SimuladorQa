@@ -219,7 +219,9 @@ describe('retiro sintetico por TCP local y diario persistente', () => {
       runtime,
     );
     const print = vi.fn(async (receipt) => {
-      expect(withdrawalReceiptHtml(receipt)).toContain('USD 123.45');
+      const html = withdrawalReceiptHtml(receipt);
+      expect(html).toContain('<th>Débito autorizado</th><td>USD 20.00</td>');
+      expect(html).toContain('<th>Saldo disponible tras el retiro</th><td>USD 123.45</td>');
       return 'SUBMITTED' as const;
     });
     const receipts = new WithdrawalReceiptService((request) => restarted.find(request.requestId), {

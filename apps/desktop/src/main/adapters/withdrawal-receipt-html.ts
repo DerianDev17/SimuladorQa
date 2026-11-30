@@ -28,6 +28,5 @@ footer { margin-top: 20px; font-size: 11px; } tr { break-inside: avoid; }
 <h1>Comprobante de retiro</h1><span>Ambiente QA · Simulación</span></header>
 <table>${rows.map(([label, value]) => `<tr><th>${escapeHtml(label!)}</th><td>${escapeHtml(value!)}</td></tr>`).join('')}</table>
 <footer><p>${escapeHtml(withdrawalFinancialNotes.debit)}</p>
-<p>${escapeHtml(receipt.balances.length ? withdrawalFinancialNotes.balance : withdrawalFinancialNotes.missingBalance)}</p>
 <p>${escapeHtml(withdrawalFinancialNotes.receipt)}</p></footer></body></html>`;
 }

@@ -2755,8 +2755,13 @@ for (const withPrint of [false, true]) {
     const result = window.getByLabel('Resultado de retiro', { exact: true });
     await expect(result).toContainText('USD 123.45');
     await expect(result).toContainText('USD 234.56');
-    await expect(result.getByLabel('Importes del retiro')).toContainText('No confirmado');
-    await expect(result.getByLabel('Importes del retiro')).toContainText('Sin identificar');
+    const amounts = result.getByLabel('Importes del retiro');
+    await expect(amounts.getByText('Débito autorizado', { exact: true })).toBeVisible();
+    await expect(amounts.getByText('USD 20.00', { exact: true })).toBeVisible();
+    await expect(
+      amounts.getByText('Saldo disponible tras el retiro', { exact: true }),
+    ).toBeVisible();
+    await expect(amounts.getByText('USD 123.45', { exact: true })).toBeVisible();
     await app!.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0]?.setContentSize(1440, 980),
     );
@@ -2767,8 +2772,12 @@ for (const withPrint of [false, true]) {
     });
     await result.getByRole('button', { name: 'Ver comprobante', exact: true }).click();
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText('USD 20.00');
-    await expect(dialog).toContainText('USD 123.45');
+    await expect(dialog.locator('dl > div').filter({ hasText: 'Débito autorizado' })).toContainText(
+      'USD 20.00',
+    );
+    await expect(
+      dialog.locator('dl > div').filter({ hasText: 'Saldo disponible tras el retiro' }),
+    ).toContainText('USD 123.45');
     await window.screenshot({ path: 'artifacts/withdrawal-receipt-preview.png', scale: 'css' });
     const print = dialog.getByRole('button', { name: 'Imprimir comprobante', exact: true });
     await print.click();

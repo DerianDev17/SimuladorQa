@@ -36,15 +36,15 @@ function fixture(deadline = 1000) {
 }
 
 describe('saldos del retiro y comprobante local', () => {
-  it('conserva importes exactos y tipos sin calcular saldo restante ni débito', () => {
+  it('muestra el débito autorizado y el disponible del retiro en el comprobante y la transacción', () => {
     const execution = approvedWithdrawalExecution();
     const receipt = createWithdrawalReceipt(execution)!;
-    expect(receipt.balances).toEqual(execution.balances);
     expect(receipt).not.toHaveProperty('cardReadId');
     const rows = withdrawalReceiptRows(receipt);
-    expect(rows).toContainEqual(['Monto autorizado', 'USD 20.00']);
-    expect(rows).toContainEqual(['Débito total', 'No confirmado']);
-    expect(rows).toContainEqual(['Saldo restante', 'Sin identificar']);
+    expect(rows).toContainEqual(['Débito autorizado', 'USD 20.00']);
+    expect(rows).toContainEqual(['Saldo disponible tras el retiro', 'USD 123.45']);
+    expect(rows).toContainEqual(['Saldo recibido · tipo 01 · cuenta 10', 'USD 234.56']);
+    expect(rows.filter(([, value]) => value === 'USD 123.45')).toHaveLength(1);
     const markup = renderToStaticMarkup(
       createElement(BalanceExecutionView, { execution, onReceipt: vi.fn() }),
     );
@@ -53,6 +53,36 @@ describe('saldos del retiro y comprobante local', () => {
     expect(markup).toContain('Ver comprobante');
     expect(markup).not.toContain('103.45');
     expect(parseBalanceJournal({ version: 1, executions: [execution] })).toEqual([execution]);
+  });
+  it.each(['0.00', '-6.08', '1247.78'])(
+    'conserva el disponible exacto %s, aunque cambie el orden de F54',
+    (amount) => {
+      const execution = approvedWithdrawalExecution();
+      execution.balances = [execution.balances[1]!, { ...execution.balances[0]!, amount }];
+      const rows = withdrawalReceiptRows(createWithdrawalReceipt(execution)!);
+      expect(rows).toContainEqual(['Saldo disponible tras el retiro', `USD ${amount}`]);
+    },
+  );
+  it('requiere un único saldo disponible de la cuenta, moneda y perfil del retiro', () => {
+    const execution = approvedWithdrawalExecution();
+    const available = execution.balances[0]!;
+    for (const balances of [
+      [execution.balances[1]!, { ...available, type: '91' as const }],
+      [
+        { ...available, accountCode: '20' },
+        { ...available, currency: '978' },
+      ],
+      [available, { ...available, amount: '99.99' }],
+    ]) {
+      const rows = withdrawalReceiptRows(createWithdrawalReceipt({ ...execution, balances })!);
+      expect(rows).toContainEqual(['Saldo disponible tras el retiro', 'No informado']);
+      expect(rows).toContainEqual(['Débito autorizado', 'USD 20.00']);
+    }
+    const external = createWithdrawalReceipt({ ...execution, scenario: 'EXTERNAL' })!;
+    expect(withdrawalReceiptRows(external)).toContainEqual([
+      'Saldo disponible tras el retiro',
+      'No informado',
+    ]);
   });
   it.each([
     'NOT_APPROVED',
@@ -71,12 +101,17 @@ describe('saldos del retiro y comprobante local', () => {
         createElement(BalanceExecutionView, { execution, onReceipt: vi.fn() }),
       );
       expect(markup).not.toContain('Ver comprobante');
+      expect(markup).not.toContain('Débito autorizado');
       expect(markup).not.toContain('USD 123.45');
     },
   );
   it('mantiene compatibilidad con retiros históricos sin saldos', () => {
     const execution = { ...approvedWithdrawalExecution(), balances: [] };
     expect(parseBalanceJournal({ version: 1, executions: [execution] })).toEqual([execution]);
+    expect(withdrawalReceiptRows(createWithdrawalReceipt(execution)!)).toContainEqual([
+      'Saldo disponible tras el retiro',
+      'No informado',
+    ]);
     const markup = renderToStaticMarkup(createElement(BalanceExecutionView, { execution }));
     expect(markup).toContain('El host no devolvió saldos');
     expect(markup).not.toContain('USD 0.00');

@@ -56,19 +56,14 @@
 }
 .withdrawal-amounts {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
   gap: 10px;
-  margin: 0;
+  margin: 12px 0;
 }
 .withdrawal-amounts > div {
   padding: 14px;
   border: 1px solid var(--border);
   border-radius: 8px;
-}
-.withdrawal-amounts > .withdrawal-authorized {
-  grid-column: 1 / -1;
-  background: #f8fafd;
-  padding: 18px;
 }
 .withdrawal-amounts dt {
   font-size: 12px;
@@ -76,7 +71,7 @@
 }
 .withdrawal-amounts dd {
   margin: 7px 0 0;
-  font-size: 30px;
+  font-size: 22px;
   font-weight: 650;
   letter-spacing: -0.8px;
   font-variant-numeric: tabular-nums;
@@ -87,12 +82,6 @@
   letter-spacing: 0;
   font-weight: 500;
   color: #64748b;
-}
-.withdrawal-amounts small {
-  display: block;
-  color: var(--muted);
-  font-size: 11px;
-  margin-top: 5px;
 }
 .balance-execution p.execution-note {
   color: var(--muted);

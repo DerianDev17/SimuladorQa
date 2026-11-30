@@ -87,11 +87,6 @@ export function WithdrawalReceiptDialog({
           ))}
         </dl>
         <p>{withdrawalFinancialNotes.debit}</p>
-        <p>
-          {receipt.balances.length
-            ? withdrawalFinancialNotes.balance
-            : withdrawalFinancialNotes.missingBalance}
-        </p>
         <p className="receipt-footnote">{withdrawalFinancialNotes.receipt}</p>
       </div>
       {feedback && (

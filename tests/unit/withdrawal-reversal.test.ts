@@ -173,10 +173,9 @@ describe('contrato y persistencia del flujo de reverso', () => {
     expect(parseBalanceJournal({ version: 1, executions: [record] })).toEqual([record]);
     expect(balanceDeliveryUncertain(record)).toBe(false);
     expect(balanceResponseConfirmed(record)).toBe(true);
-    expect(withdrawalReceiptRows(createWithdrawalReceipt(record)!)).toContainEqual([
-      'Reverso',
-      'Reverso aceptado por el host',
-    ]);
+    const rows = withdrawalReceiptRows(createWithdrawalReceipt(record)!);
+    expect(rows).toContainEqual(['Reverso', 'Reverso aceptado por el host']);
+    expect(rows).toContainEqual(['Saldo disponible antes del reverso', 'USD 123.45']);
     expect(parseWithdrawalReversal({ ...record.reversal, raw: 'forbidden' })).toBeUndefined();
     expect(parseWithdrawalReversal({ ...record.reversal, responseCode: '91' })).toBeUndefined();
   });
